@@ -1,6 +1,10 @@
 import type { App } from 'obsidian';
 import { TFile } from 'obsidian';
-import { FILE_EXPLORER_NOTE_SELECTOR, INTERNAL_LINK_SELECTOR } from '../../shared/dom-selectors';
+import {
+    EDITOR_MARKDOWN_LINK_SELECTOR,
+    FILE_EXPLORER_NOTE_SELECTOR,
+    INTERNAL_LINK_SELECTOR,
+} from '../../shared/dom-selectors';
 
 export function resolveElementTarget(
     element: Element,
@@ -8,7 +12,7 @@ export function resolveElementTarget(
     app: App,
     editorLinkpath?: string | null,
 ): TFile | null {
-    if (element.matches(INTERNAL_LINK_SELECTOR)) {
+    if (element.matches(`${INTERNAL_LINK_SELECTOR}, ${EDITOR_MARKDOWN_LINK_SELECTOR}`)) {
         const raw = element.getAttribute('data-href') ?? element.getAttribute('href') ?? editorLinkpath;
         const linkpath = raw ? normalizeLinkpath(raw) : null;
         if (!linkpath) return null;

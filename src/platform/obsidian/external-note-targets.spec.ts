@@ -35,9 +35,9 @@ function internalLink(href: string): HTMLElement {
     return link;
 }
 
-function livePreviewLink(): HTMLElement {
+function livePreviewLink(className = 'cm-hmd-internal-link'): HTMLElement {
     const wrapper = document.createElement('span');
-    wrapper.className = 'cm-hmd-internal-link';
+    wrapper.className = className;
     const text = document.createElement('span');
     text.className = 'cm-underline';
     wrapper.appendChild(text);
@@ -57,7 +57,7 @@ function createHarness(options?: {
     let pointedElement: Element | null = options?.pointedElement ?? internalLink('Target');
     const cachedRead = vi.fn(options?.cachedRead ?? (async () => 'target'));
     const process = vi.fn(options?.process ?? (async (_file, update) => update('target')));
-    const getFirstLinkpathDest = vi.fn(() => targetFile);
+    const getFirstLinkpathDest = vi.fn((linkpath: string) => (linkpath === 'Target' ? targetFile : null));
     const applyLiveEdits = vi.fn((_edits: DocEdit[]) => undefined);
     const app = {
         vault: { cachedRead, process },
@@ -94,13 +94,23 @@ beforeEach(() => {
 });
 
 describe('external note target lifecycle', () => {
-    it('claims a nested Live Preview link instead of falling through to the regular block target', async () => {
-        const harness = createHarness({ pointedElement: livePreviewLink(), linkpathAtPoint: () => 'Target' });
+    it.each(['cm-hmd-internal-link', 'cm-link'])('claims Live Preview link text with class %s', async (className) => {
+        const harness = createHarness({ pointedElement: livePreviewLink(className), linkpathAtPoint: () => 'Target' });
 
         expect(harness.service.resolve(point, context)).toBeNull();
         await flushPromises();
 
         expect(harness.service.resolve(point, context)).toMatchObject({ line: 2, parent: null });
+    });
+
+    it('leaves web links available for ordinary block drops', () => {
+        const harness = createHarness({
+            pointedElement: livePreviewLink('cm-link'),
+            linkpathAtPoint: () => 'https://example.com/',
+        });
+
+        expect(harness.service.resolve(point, context)).toBeUndefined();
+        expect(harness.cachedRead).not.toHaveBeenCalled();
     });
 
     it('is handled-invalid while loading and resolves an append position when ready', async () => {
