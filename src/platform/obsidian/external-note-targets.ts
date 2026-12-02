@@ -5,6 +5,7 @@ import { type BlockSelection, type Doc, type DocEdit, type DropPosition, rebaseA
 import type { Point } from 'md-dragger/runtime';
 import type { App, TFile } from 'obsidian';
 import {
+    EDITOR_MARKDOWN_LINK_SELECTOR,
     EXTERNAL_TARGET_ACTIVE_CLASS,
     FILE_EXPLORER_NOTE_SELECTOR,
     INTERNAL_LINK_SELECTOR,
@@ -51,7 +52,8 @@ class ExternalNoteTargets implements ExternalNoteTargetService {
     resolve(point: Point, _context: { selection: BlockSelection }): DropPosition | null | undefined {
         if (this.destroyed) return undefined;
         const hit = this.deps.elementAtPoint(point);
-        const element = hit?.closest(`${INTERNAL_LINK_SELECTOR}, ${FILE_EXPLORER_NOTE_SELECTOR}`) ?? null;
+        const noteElement = hit?.closest(`${INTERNAL_LINK_SELECTOR}, ${FILE_EXPLORER_NOTE_SELECTOR}`);
+        const element = noteElement ?? hit?.closest(EDITOR_MARKDOWN_LINK_SELECTOR);
         if (!element) {
             this.clear();
             return undefined;
@@ -63,7 +65,8 @@ class ExternalNoteTargets implements ExternalNoteTargetService {
             : null;
         if (!file) {
             this.clear();
-            return null;
+            // CodeMirror uses .cm-link for both vault notes and web links.
+            return noteElement ? null : undefined;
         }
 
         const liveView = this.deps.viewForFile(file);
