@@ -1,4 +1,4 @@
-import { setIcon } from 'obsidian';
+import { editorInfoField, setIcon, type App } from 'obsidian';
 import { EditorState, StateField, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import {
@@ -37,8 +37,14 @@ import {
     ROOT_EDITOR_CLASS,
 } from '../../shared/dom-selectors';
 
+import { createExternalNoteTargets, type ExternalNoteTargetService } from '../obsidian/external-note-targets';
+import { getCodeMirrorViewForFile } from '../obsidian/views';
+import { internalLinkpathAtOffset } from '../obsidian/note-drop-target';
+import { nativeBlockSelection } from './native-block-selection';
+
 /** Minimal plugin surface used by the editor extension. */
 export type ObsidianDraggerHost = {
+    app: App;
     settings: BlockMenuSettings & {
         enableMultiLineSelection: boolean;
         mouseRangeSelectLongPressMs: number;
@@ -61,6 +67,32 @@ export type ObsidianDraggerHost = {
 const LIST_INDENT_UNIT = 4;
 
 export function dragHandleExtension(plugin: ObsidianDraggerHost): Extension {
+    const serviceByView = new WeakMap<EditorView, ExternalNoteTargetService>();
+    const services = new Set<ExternalNoteTargetService>();
+    const serviceFor = (view: EditorView): ExternalNoteTargetService => {
+        const existing = serviceByView.get(view);
+        if (existing) return existing;
+        const service = createExternalNoteTargets({
+            app: plugin.app,
+            sourceFile: () => view.state.field(editorInfoField, false)?.file ?? null,
+            source: () => ({
+                doc: view.state.doc,
+                tabSize: view.state.facet(EditorState.tabSize),
+                indentUnit: LIST_INDENT_UNIT,
+            }),
+            viewForFile: (file) => getCodeMirrorViewForFile(plugin.app, file),
+            elementAtPoint: (point) => view.dom.ownerDocument.elementFromPoint(point.x, point.y),
+            linkpathAtPoint: (point) => {
+                const position = view.posAtCoords(point);
+                if (position === null) return null;
+                const line = view.state.doc.lineAt(position);
+                return internalLinkpathAtOffset(line.text, position - line.from);
+            },
+        });
+        serviceByView.set(view, service);
+        services.add(service);
+        return service;
+    };
     const options: MdDraggerCodeMirrorOptions = {
         // tabSize is always read live from EditorState.tabSize by the adapter.
         config: {
@@ -95,6 +127,12 @@ export function dragHandleExtension(plugin: ObsidianDraggerHost): Extension {
                 return lineAtPoint(view, input.point);
             },
         }),
+        externalTarget: (view) => ({
+            resolveDropPosition: (point, context) => serviceFor(view).resolve(point, context),
+        }),
+        commit: (view) => ({
+            apply: (edits) => serviceFor(view).apply(edits),
+        }),
         // Per view: the port reads this editor's document at scroll time, including
         // after Obsidian moves the editor into a card iframe or a pop-out window.
         ux: (view) => ({
@@ -108,7 +146,7 @@ export function dragHandleExtension(plugin: ObsidianDraggerHost): Extension {
                         lines: { startLine: line, endLine: line },
                     });
                 }
-                return null;
+                return nativeBlockSelection(view.state, anchorBlock, view.state.facet(EditorState.tabSize));
             },
             modules: [
                 autoScroll(
@@ -123,6 +161,9 @@ export function dragHandleExtension(plugin: ObsidianDraggerHost): Extension {
         onChange: (result) => {
             for (const item of result.outputs) {
                 if (item.type === 'dropped') plugin.notifyDragDrop();
+                if (item.type === 'dropped' || item.type === 'cancelled' || item.type === 'terminal') {
+                    for (const service of services) service.clear();
+                }
             }
         },
     };
@@ -136,6 +177,7 @@ export function dragHandleExtension(plugin: ObsidianDraggerHost): Extension {
         selectionPaint(),
         handleHover(),
         gestureShell(plugin),
+        externalTargetCleanup(serviceFor, services),
     ];
 }
 
@@ -225,6 +267,26 @@ function syncHandleGeometry(): Extension {
 
             destroy() {
                 this.view.dom.removeEventListener('pointerover', this.measure, true);
+            }
+        },
+    );
+}
+
+function externalTargetCleanup(
+    serviceFor: (view: EditorView) => ExternalNoteTargetService,
+    services: Set<ExternalNoteTargetService>,
+): Extension {
+    return ViewPlugin.fromClass(
+        class {
+            private readonly service: ExternalNoteTargetService;
+
+            constructor(view: EditorView) {
+                this.service = serviceFor(view);
+            }
+
+            destroy() {
+                this.service.destroy();
+                services.delete(this.service);
             }
         },
     );
