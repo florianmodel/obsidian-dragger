@@ -76,18 +76,21 @@ class ExternalNoteTargets implements ExternalNoteTargetService {
         const file = sourceFile
             ? resolveElementTarget(element, sourceFile, this.deps.app, this.deps.linkpathAtPoint(point))
             : null;
-        if (!file || file.path === sourceFile?.path) {
+        if (!file) {
             this.clear();
             // CodeMirror uses .cm-link for both vault notes and web links.
             return noteElement ? null : undefined;
         }
 
-        const liveView = this.deps.viewForFile(file);
-        if (liveView) {
+        // The same note may be open in more than one pane. Use the source
+        // document so CodeMirror can apply the move as one transaction.
+        const liveDoc =
+            file.path === sourceFile?.path ? this.deps.source().doc : this.deps.viewForFile(file)?.state.doc;
+        if (liveDoc) {
             this.activate(element, file);
             this.snapshot = null;
             this.loading = false;
-            return { doc: liveView.state.doc, line: liveView.state.doc.lines + 1, parent: null };
+            return { doc: liveDoc, line: liveDoc.lines + 1, parent: null };
         }
 
         if (this.activeElement !== element || this.activeFile?.path !== file.path) {

@@ -14,6 +14,15 @@ export function resolveElementTarget(
 ): TFile | null {
     if (element.matches(`${INTERNAL_LINK_SELECTOR}, ${EDITOR_MARKDOWN_LINK_SELECTOR}`)) {
         const raw = element.getAttribute('data-href') ?? element.getAttribute('href') ?? editorLinkpath;
+        if (
+            raw?.trimStart().startsWith('#') &&
+            raw
+                .slice(raw.indexOf('#') + 1)
+                .split('|', 1)[0]
+                .trim()
+        ) {
+            return sourceFile;
+        }
         const linkpath = raw ? normalizeLinkpath(raw) : null;
         if (!linkpath) return null;
         return markdownFile(app.metadataCache.getFirstLinkpathDest(linkpath, sourceFile.path));

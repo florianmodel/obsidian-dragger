@@ -61,10 +61,16 @@ function createHarness(options?: {
     let pointedElement: Element | null = options?.pointedElement ?? internalLink('Target');
     const cachedRead = vi.fn(options?.cachedRead ?? (async () => 'target'));
     const process = vi.fn(options?.process ?? (async (_file, update) => update('target')));
-    const getFirstLinkpathDest = vi.fn((linkpath: string) => (linkpath === 'Target' ? targetFile : null));
+    const getFirstLinkpathDest = vi.fn((linkpath: string) =>
+        linkpath === 'Target' ? targetFile : linkpath === 'Source' ? sourceFile : null,
+    );
     const applyLiveEdits = vi.fn((_edits: DocEdit[]) => undefined);
     const app = {
-        vault: { cachedRead, process },
+        vault: {
+            cachedRead,
+            process,
+            getAbstractFileByPath: (path: string) => (path === sourceFile.path ? sourceFile : null),
+        },
         metadataCache: { getFirstLinkpathDest },
     } as unknown as App;
     const dependencies = {
@@ -107,6 +113,27 @@ describe('external note target lifecycle', () => {
 
         expect(harness.service.resolve(point, context)).toMatchObject({ line: 2, parent: null });
     });
+
+    it.each(['file explorer', 'note link', 'heading link'])(
+        'uses the source document for a same-note %s drop',
+        (target) => {
+            const duplicateDoc = Text.of(['another pane']);
+            const harness = createHarness({ viewForFile: () => ({ state: { doc: duplicateDoc } }) as EditorView });
+            const fileItem = document.createElement('div');
+            fileItem.className = 'nav-file-title';
+            fileItem.dataset.path = harness.sourceFile.path;
+            const element =
+                target === 'file explorer' ? fileItem : internalLink(target === 'note link' ? 'Source' : '#Heading');
+            harness.setPointedElement(element);
+
+            const position = harness.service.resolve(point, context);
+
+            expect(position?.doc).toBe(sourceDoc);
+            expect(position?.line).toBe(sourceDoc.lines + 1);
+            expect(element.classList.contains(EXTERNAL_TARGET_ACTIVE_CLASS)).toBe(true);
+            expect(harness.cachedRead).not.toHaveBeenCalled();
+        },
+    );
 
     it('leaves web links available for ordinary block drops', () => {
         const harness = createHarness({
