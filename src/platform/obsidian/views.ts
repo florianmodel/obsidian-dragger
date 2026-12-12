@@ -7,7 +7,7 @@ type MarkdownViewWithCm = MarkdownView & {
     };
 };
 
-function getCodeMirrorView(markdownView: MarkdownView): EditorView | null {
+export function getCodeMirrorView(markdownView: MarkdownView): EditorView | null {
     const maybeView = (markdownView as MarkdownViewWithCm).editor?.cm;
     return maybeView ?? null;
 }
@@ -20,6 +20,16 @@ export function getCodeMirrorViewForFile(app: App, file: TFile): EditorView | nu
 
         const editorView = getCodeMirrorView(markdownView);
         if (editorView) return editorView;
+    }
+    return null;
+}
+
+export function getMarkdownViewAtElement(app: App, element: Element): MarkdownView | null {
+    for (const leaf of app.workspace.getLeavesOfType('markdown')) {
+        const view = leaf.view;
+        if (view.getViewType?.() === 'markdown' && view.containerEl.contains(element)) {
+            return view as MarkdownView;
+        }
     }
     return null;
 }

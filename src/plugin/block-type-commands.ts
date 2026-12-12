@@ -3,6 +3,7 @@ import { EditorView } from '@codemirror/view';
 import { editorInfoField } from 'obsidian';
 import {
     detectBlock,
+    parseLine,
     planConvert,
     planDelete,
     selectOne,
@@ -57,7 +58,16 @@ export async function copyBlockLink(view: EditorView, lineNumber?: number): Prom
     const block = getBlockAt(view, lineNumber);
     if (!block) return null;
     const doc = view.state.doc;
-    const endLine = doc.line(block.lines.endLine);
+    let endLine = doc.line(block.lines.endLine);
+    if (block.type === BlockType.Blockquote) {
+        const tabSize = view.state.facet(EditorState.tabSize);
+        // Dragger moves individual quote lines, but Obsidian links to the whole quote.
+        while (endLine.number < doc.lines) {
+            const nextLine = doc.line(endLine.number + 1);
+            if (parseLine(nextLine.text, tabSize).quote.depth === 0) break;
+            endLine = nextLine;
+        }
+    }
     const needsBlankLine = [BlockType.Blockquote, BlockType.Callout, BlockType.Table].includes(block.type);
     const standalone = needsBlankLine || block.type === BlockType.CodeBlock;
     let followingLine = endLine.number + 1;

@@ -8,24 +8,18 @@ import {
 
 export function resolveElementTarget(
     element: Element,
-    sourceFile: TFile,
+    linkFile: TFile | null,
     app: App,
     editorLinkpath?: string | null,
 ): TFile | null {
     if (element.matches(`${INTERNAL_LINK_SELECTOR}, ${EDITOR_MARKDOWN_LINK_SELECTOR}`)) {
         const raw = element.getAttribute('data-href') ?? element.getAttribute('href') ?? editorLinkpath;
-        if (
-            raw?.trimStart().startsWith('#') &&
-            raw
-                .slice(raw.indexOf('#') + 1)
-                .split('|', 1)[0]
-                .trim()
-        ) {
-            return sourceFile;
-        }
-        const linkpath = raw ? normalizeLinkpath(raw) : null;
+        if (!linkFile || !raw) return null;
+        const [path, fragment] = raw.split('|', 1)[0].split('#', 2);
+        if (!path.trim() && fragment?.trim()) return markdownFile(linkFile);
+        const linkpath = decodeLinkpath(path);
         if (!linkpath) return null;
-        return markdownFile(app.metadataCache.getFirstLinkpathDest(linkpath, sourceFile.path));
+        return markdownFile(app.metadataCache.getFirstLinkpathDest(linkpath, linkFile.path));
     }
 
     if (element.matches(FILE_EXPLORER_NOTE_SELECTOR)) {
@@ -54,11 +48,9 @@ function destinationAtOffset(line: string, offset: number, pattern: RegExp, dest
     return null;
 }
 
-function normalizeLinkpath(raw: string): string | null {
+function decodeLinkpath(path: string): string | null {
     try {
-        const withoutAlias = raw.split('|', 1)[0];
-        const withoutSubpath = withoutAlias.split('#', 1)[0];
-        const decoded = decodeURIComponent(withoutSubpath).trim();
+        const decoded = decodeURIComponent(path).trim();
         return decoded || null;
     } catch {
         return null;

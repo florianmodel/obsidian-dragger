@@ -286,7 +286,7 @@ describe('block type conversion', () => {
         expect(view.state.doc.toString()).toBe(textWithId);
     });
 
-    it.each(['> quote', '> [!note] title\n> body', '| Head |\n| --- |\n| Value |'])(
+    it.each(['> quote', '> first\n> second', '> [!note] title\n> body', '| Head |\n| --- |\n| Value |'])(
         'uses a standalone ID for %s and reuses it on the next copy',
         async (block) => {
             const view = createMutableView(`${block}\n\nNext paragraph`, 0);
@@ -301,6 +301,15 @@ describe('block type conversion', () => {
             expect(view.state.doc.toString()).toBe(`${block}\n\n^${id}\n\nNext paragraph`);
         },
     );
+
+    it('finds a multiline quote’s existing ID from its first line', async () => {
+        const quote = '> first\n> second\n\n^existing';
+        const view = createMutableView(quote, 0);
+        mockClipboard();
+
+        expect(await copyBlockLink(view)).toBe('[[#^existing]]');
+        expect(view.state.doc.toString()).toBe(quote);
+    });
 
     it('leaves concurrent edits alone when copying a new block link', async () => {
         const view = createMutableView('alpha\nbeta', 0);

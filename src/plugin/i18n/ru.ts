@@ -1,6 +1,8 @@
 import type { ZhCnStrings } from './zh-cn';
 
 export const ru: ZhCnStrings = {
+    partialNoteDrop:
+        'Блоки сохранены в целевой заметке. Исходная заметка изменилась во время переноса и осталась нетронутой.',
     // Block menu
     blockMenuParagraph: 'Абзац',
     blockMenuHeading: 'Заголовок',

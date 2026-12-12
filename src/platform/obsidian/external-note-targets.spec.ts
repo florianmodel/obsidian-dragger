@@ -55,6 +55,7 @@ function createHarness(options?: {
     viewForFile?: (file: TFile) => EditorView | null;
     pointedElement?: Element | null;
     linkpathAtPoint?: () => string | null;
+    otherLinkPane?: boolean;
 }) {
     const sourceFile = markdownFile('Source.md');
     const targetFile = markdownFile('Target.md');
@@ -64,6 +65,7 @@ function createHarness(options?: {
     const getFirstLinkpathDest = vi.fn((linkpath: string) =>
         linkpath === 'Target' ? targetFile : linkpath === 'Source' ? sourceFile : null,
     );
+    const onPartialMove = vi.fn();
     const applyLiveEdits = vi.fn((_edits: DocEdit[]) => undefined);
     const app = {
         vault: {
@@ -79,7 +81,11 @@ function createHarness(options?: {
         source: () => ({ doc: options?.source?.() ?? sourceDoc, tabSize: 4, indentUnit: 4 }),
         viewForFile: options?.viewForFile ?? (() => null),
         elementAtPoint: () => pointedElement,
-        linkpathAtPoint: options?.linkpathAtPoint ?? (() => null),
+        linkContext: () => ({
+            file: options?.otherLinkPane ? targetFile : sourceFile,
+            linkpath: options?.linkpathAtPoint?.() ?? null,
+        }),
+        onPartialMove,
         applyLiveEdits,
     };
     const service = createExternalNoteTargets(dependencies);
@@ -90,6 +96,7 @@ function createHarness(options?: {
         cachedRead,
         process,
         applyLiveEdits,
+        onPartialMove,
         setPointedElement: (element: Element | null) => {
             pointedElement = element;
         },
@@ -134,6 +141,21 @@ describe('external note target lifecycle', () => {
             expect(harness.cachedRead).not.toHaveBeenCalled();
         },
     );
+
+    it('uses the note in the other pane for a fragment-only link', () => {
+        const otherDoc = Text.of(['# Heading', 'other pane']);
+        const harness = createHarness({
+            pointedElement: livePreviewLink(),
+            linkpathAtPoint: () => '#Heading',
+            otherLinkPane: true,
+            viewForFile: () => ({ state: { doc: otherDoc } }) as EditorView,
+        });
+
+        const position = harness.service.resolve(point, context);
+
+        expect(position?.doc).toBe(otherDoc);
+        expect(position?.line).toBe(otherDoc.lines + 1);
+    });
 
     it('leaves web links available for ordinary block drops', () => {
         const harness = createHarness({
@@ -257,6 +279,36 @@ describe('external note target commit', () => {
         await expect(harness.service.apply(edits)).rejects.toThrow('Drag source changed');
         expect(written).toBe('target');
         expect(harness.applyLiveEdits).not.toHaveBeenCalled();
+    });
+
+    it('reports a partial move if the source changes while the destination is being saved', async () => {
+        let currentSource = sourceDoc;
+        let written = 'target';
+        const save = deferred<string>();
+        const harness = createHarness({
+            source: () => currentSource,
+            process: (_file, update) => {
+                written = update(written);
+                return save.promise;
+            },
+        });
+        harness.service.resolve(point, context);
+        await flushPromises();
+        const position = harness.service.resolve(point, context);
+        if (!position) throw new Error('Expected loaded target position');
+        const { doc } = position;
+        const edits: DocEdit[] = [
+            { doc, changes: [{ from: doc.length, to: doc.length, insert: '\n\nsource' }] },
+            { doc: sourceDoc, changes: [{ from: 0, to: 8, insert: '' }] },
+        ];
+        const result = harness.service.apply(edits);
+        currentSource = Text.of(['edited source', '', 'keep']);
+        save.resolve(written);
+
+        await expect(result).rejects.toThrow('Blocks were saved to the destination');
+        expect(written).toBe('target\n\nsource');
+        expect(harness.applyLiveEdits).not.toHaveBeenCalled();
+        expect(harness.onPartialMove).toHaveBeenCalledOnce();
     });
 
     it('delegates edits for live editor targets without vault persistence', () => {

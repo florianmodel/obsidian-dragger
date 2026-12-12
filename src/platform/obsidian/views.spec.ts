@@ -1,8 +1,9 @@
+// @vitest-environment jsdom
 import type { EditorView } from '@codemirror/view';
 import type { App } from 'obsidian';
 import { TFile } from 'obsidian';
 import { describe, expect, it } from 'vitest';
-import { getCodeMirrorViewForFile } from './views';
+import { getCodeMirrorViewForFile, getMarkdownViewAtElement } from './views';
 
 function markdownFile(path: string): TFile {
     const file = new TFile();
@@ -36,5 +37,17 @@ describe('markdown CodeMirror view lookup', () => {
         ]);
 
         expect(getCodeMirrorViewForFile(app, file)).toBe(editorView);
+    });
+});
+
+describe('markdown pane lookup', () => {
+    it('finds the pane containing the hit link even when another pane is listed first', () => {
+        const source = { getViewType: () => 'markdown', containerEl: document.createElement('div') };
+        const target = { getViewType: () => 'markdown', containerEl: document.createElement('div') };
+        const link = target.containerEl.appendChild(document.createElement('a'));
+        const app = appWithLeaves([{ view: source }, { view: target }]);
+
+        expect(getMarkdownViewAtElement(app, link)).toBe(target);
+        expect(getMarkdownViewAtElement(app, document.createElement('a'))).toBeNull();
     });
 });

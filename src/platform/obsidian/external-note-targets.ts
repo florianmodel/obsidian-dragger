@@ -43,7 +43,8 @@ export type ExternalNoteTargetDependencies = {
     source(): DragSource;
     viewForFile(file: TFile): EditorView | null;
     elementAtPoint(point: Point): Element | null;
-    linkpathAtPoint(point: Point): string | null;
+    linkContext(element: Element, point: Point): { file: TFile | null; linkpath: string | null };
+    onPartialMove(): void;
     applyLiveEdits?: (edits: DocEdit[]) => void;
 };
 
@@ -72,10 +73,8 @@ class ExternalNoteTargets implements ExternalNoteTargetService {
             return undefined;
         }
 
-        const sourceFile = this.deps.sourceFile();
-        const file = sourceFile
-            ? resolveElementTarget(element, sourceFile, this.deps.app, this.deps.linkpathAtPoint(point))
-            : null;
+        const link = element.matches(FILE_EXPLORER_NOTE_SELECTOR) ? null : this.deps.linkContext(element, point);
+        const file = resolveElementTarget(element, link?.file ?? null, this.deps.app, link?.linkpath);
         if (!file) {
             this.clear();
             // CodeMirror uses .cm-link for both vault notes and web links.
@@ -85,7 +84,9 @@ class ExternalNoteTargets implements ExternalNoteTargetService {
         // The same note may be open in more than one pane. Use the source
         // document so CodeMirror can apply the move as one transaction.
         const liveDoc =
-            file.path === sourceFile?.path ? this.deps.source().doc : this.deps.viewForFile(file)?.state.doc;
+            file.path === this.deps.sourceFile()?.path
+                ? this.deps.source().doc
+                : this.deps.viewForFile(file)?.state.doc;
         if (liveDoc) {
             this.activate(element, file);
             this.snapshot = null;
@@ -145,6 +146,12 @@ class ExternalNoteTargets implements ExternalNoteTargetService {
             return applyTextChanges(current, targetEdit);
         });
 
+        if (liveEdits.length === 0) return;
+        const currentSource = this.deps.source().doc;
+        if (this.destroyed || liveEdits.some((edit) => edit.doc !== currentSource)) {
+            this.deps.onPartialMove();
+            throw new Error('Blocks were saved to the destination, but the source changed and was left intact');
+        }
         (this.deps.applyLiveEdits ?? applyCommit)(liveEdits);
     }
 

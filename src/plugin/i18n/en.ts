@@ -1,6 +1,7 @@
 import type { ZhCnStrings } from './zh-cn';
 
 export const en: ZhCnStrings = {
+    partialNoteDrop: 'Blocks were saved to the destination. The source changed during the move and was left intact.',
     // Block menu
     blockMenuParagraph: 'Paragraph',
     blockMenuHeading: 'Heading',

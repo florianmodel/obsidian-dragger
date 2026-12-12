@@ -1,4 +1,5 @@
 export const zhCn = {
+    partialNoteDrop: '内容块已保存到目标笔记。源笔记在移动期间发生变化，插件未删除其中的内容块。',
     // Block menu
     blockMenuParagraph: '段落',
     blockMenuHeading: '标题',

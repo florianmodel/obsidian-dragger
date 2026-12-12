@@ -1,4 +1,4 @@
-import { editorInfoField, setIcon, type App } from 'obsidian';
+import { editorInfoField, Notice, setIcon, type App } from 'obsidian';
 import { EditorState, StateField, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import {
@@ -29,6 +29,7 @@ import { dragSelectionDoc, dropSeamState, selectionFromOutputs, type PipelineRes
 import { autoScroll } from 'md-dragger/runtime/modules';
 import type { BlockMenuSettings } from '../../plugin/block-menu-items';
 import { openBlockTypeMenu } from '../../plugin/block-type-menu';
+import { t } from '../../plugin/i18n';
 import {
     CARD_EDITOR_ATTR,
     DRAGGING_BODY_CLASS,
@@ -38,7 +39,7 @@ import {
 } from '../../shared/dom-selectors';
 
 import { createExternalNoteTargets, type ExternalNoteTargetService } from '../obsidian/external-note-targets';
-import { getCodeMirrorViewForFile } from '../obsidian/views';
+import { getCodeMirrorView, getCodeMirrorViewForFile, getMarkdownViewAtElement } from '../obsidian/views';
 import { internalLinkpathAtOffset } from '../obsidian/note-drop-target';
 import { nativeBlockSelection } from './native-block-selection';
 
@@ -82,11 +83,20 @@ export function dragHandleExtension(plugin: ObsidianDraggerHost): Extension {
             }),
             viewForFile: (file) => getCodeMirrorViewForFile(plugin.app, file),
             elementAtPoint: (point) => view.dom.ownerDocument.elementFromPoint(point.x, point.y),
-            linkpathAtPoint: (point) => {
-                const position = view.posAtCoords(point);
-                if (position === null) return null;
-                const line = view.state.doc.lineAt(position);
-                return internalLinkpathAtOffset(line.text, position - line.from);
+            linkContext: (element, point) => {
+                const markdownView = getMarkdownViewAtElement(plugin.app, element);
+                const editor = view.dom.contains(element) ? view : markdownView && getCodeMirrorView(markdownView);
+                const file = editor ? editor.state.field(editorInfoField, false)?.file : null;
+                const position = editor && editor.dom.contains(element) ? editor.posAtCoords(point) : null;
+                const line = editor && position !== null ? editor.state.doc.lineAt(position) : null;
+                return {
+                    file: file ?? markdownView?.file ?? null,
+                    linkpath:
+                        line && position !== null ? internalLinkpathAtOffset(line.text, position - line.from) : null,
+                };
+            },
+            onPartialMove: () => {
+                new Notice(t().partialNoteDrop);
             },
         });
         serviceByView.set(view, service);
